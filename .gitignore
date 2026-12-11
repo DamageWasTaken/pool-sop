@@ -1,0 +1,11 @@
+!pool-game-windows.zip
+*.exe
+build/
+.vscode/
+*.nix
+exclude/
+external/
+build-windows/
+build-windows.sh
+CMakelists.txt
+cmake/
