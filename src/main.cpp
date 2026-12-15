@@ -1,11 +1,15 @@
 #include <iostream>
 #include <SDL3/SDL.h>
 #include <SDL3_image/SDL_image.h>
-//#include <SDL3_mixer/SDL_mixer.h>
+#include <SDL3_mixer/SDL_mixer.h>
 #include <SDL3_ttf/SDL_ttf.h>
 #include <cmath>
 #include <ctime>
+#include <cerrno>
 #include <filesystem>
+#include <poll.h>
+#include <sstream>
+#include <unistd.h>
 
 #include "Math.hpp"
 #include "RenderWindow.hpp"
@@ -155,6 +159,18 @@ void graphics()
     std::string shot_text_str = "Shots: " + std::to_string(ball_utils.getShots());
     const char* shot_text = shot_text_str.c_str();
 
+    if (game_state == TEST)
+    {
+        // Ball debugging info: posX, posY, velX, velY, angVelX, angVelY, angVelZ
+        std::unordered_map<int, Ball> balls = ball_manager.getBalls();
+        for(auto it = balls.begin(); it!=balls.end();){
+            std::string ball_info_str = "Ball " + std::to_string(it->first) + ": pos(" + std::to_string(it->second.getPosition().x) + ", " + std::to_string(it->second.getPosition().y) + "), vel(" + std::to_string(it->second.getVelocity().x) + ", " + std::to_string(it->second.getVelocity().y) + "), angVel(" + std::to_string(it->second.getAngularVelocity().x) + ", " + std::to_string(it->second.getAngularVelocity().y) + ", " + std::to_string(it->second.getAngularVelocity().z) + "), relVel(" + std::to_string(it->second.getRelativeVelocity().x) + ", " + std::to_string(it->second.getRelativeVelocity().y) + ", " + std::to_string(it->second.getRelativeVelocity().z) + ")";
+            const char* ball_info = ball_info_str.c_str();
+            window.renderText(10, 50 + (it->first * 20), ball_info, font_manager.get(12), SDL_Color{255, 255, 255, 255});
+            ++it;
+        }
+    }
+
     switch (game_state)
     {
     case MENU:
@@ -199,7 +215,18 @@ void graphics()
 
         window.renderTextCenter(screen_size.x/2,100, "Game Over", font_manager.get(32), SDL_Color{255, 255, 255, 255});
         window.renderTextCenter(screen_size.x/2,screen_size.y/2, shot_text, font_manager.get(20), SDL_Color{255, 255, 255, 255});
-    
+    case TEST:
+
+        window.renderCenter(table_center.x, table_center.y, texture_manager.get("pool_table"));
+
+        ball_utils.render(window);
+
+        window.renderText(10, 10, "Test Mode", font_manager.get(16), SDL_Color{255, 255, 255, 255});
+
+        ball_manager.render(window);
+
+        break;
+
     default:
         break;
     }
@@ -261,6 +288,19 @@ void update()
 
     case PAUSED:
         // Update pause screen
+
+        break;
+
+    case TEST:
+
+        ball_utils.updateCue(ball_manager.getBall(0).getPosition());
+
+        physics_handler.updatePhysics(frame_time);
+
+        if (!ball_utils.ballsMoving())
+        {
+            ball_utils.ballsStopped();
+        }
 
         break;
 
@@ -353,6 +393,64 @@ bool input(SDL_Event event, Vector2f mouse, bool mouse_down)
 
         break;
 
+    case TEST:
+        // Check input while playing
+
+        if (!ball_utils.isSpinLocked()) {
+            ball_utils.updateCue(cue_rotation);
+        }
+
+        if (mouse_clicked)
+        {
+            ball_utils.setInitialMousePosition(mouse);
+            ball_utils.handleMouseInput(mouse, mouse_down);
+            //mouse.print();
+        }
+
+        if (event.type == SDL_EVENT_KEY_DOWN)
+        {
+            if (event.key.key == SDLK_O)
+            {
+                ball_utils.setSpin(Vector2f(0.0f, 0.0f));
+                ball_utils.toggleSpinLock(false);
+            }
+            if (event.key.key == SDLK_H){
+                ball_manager.getBall(0).setPosition(Vector2f(390.0f, 360.0f));
+            }
+            if (event.key.key == SDLK_R){
+                ball_manager.getBall(0).setVelocity(Vector2f(0.0f, 0.0f));
+                ball_manager.getBall(0).setPosition(Vector2f(390.0f, 360.0f));
+
+                ball_manager.getBall(2).setVelocity(Vector2f(0.0f, 0.0f));
+                ball_manager.getBall(2).setPosition(Vector2f(690.0f, 360.0f));
+            }
+        }
+
+        if (mouse_down)
+        {
+            ball_utils.handleMouseInput(mouse, mouse_down);
+        }
+
+        if(!ball_utils.ballsMoving() && ball_utils.isSpinLocked() && ball_utils.getPower() > 5.0f && !mouse_down){
+            float power = ball_utils.getPower() * POWER_MULTIPLIER;
+            // Set velocity
+            Vector2f shot_vel = scaleVector2f(rotateVector2f(Vector2f(1, 0), ball_utils.getCueRotation()), power);
+            ball_manager.getBall(0).setVelocity(shot_vel);
+            // Set angular velocity based on offset
+            Vector2f offset = ball_utils.getSpin();
+            float av = (5 * lengthVector2f(shot_vel) *lengthVector2f(offset)) / (2*pow(ball_manager.getBall(0).getRadius(), 2));
+            float angle = SDL_atan2f(offset.y, offset.x);
+            float av_y = av * SDL_sinf(angle);
+            float av_z = av * SDL_cosf(angle);
+            Vector3f local_av = Vector3f(0.0f, av_y, av_z);
+            Vector3f world_av = tableRotateVector3f(local_av, ball_utils.getCueRotation());
+            ball_manager.getBall(0).setAngularVelocity(world_av);
+
+            ball_utils.toggleSpinLock(false);
+        };
+
+        break;
+
     default:
         break;
     }
@@ -363,9 +461,132 @@ bool input(SDL_Event event, Vector2f mouse, bool mouse_down)
     return mouse_down;
 }
 
+bool pollTerminalCueInput()
+{
+    static std::string input_buffer;
+    static bool stdin_open = true;
+
+    if (!stdin_open || ball_utils.ballsMoving()) {
+        return false;
+    }
+
+    auto apply_input = [](const std::string& line) {
+        std::istringstream iss(line);
+        float power, cue_rotation, spin_x, spin_y;
+        if (!(iss >> power >> cue_rotation >> spin_x >> spin_y)) {
+            std::cout << "Invalid input format." << std::endl;
+            return false;
+        }
+
+        std::cout << "Input received: " << line << std::endl;
+        ball_utils.setPower(power);
+        ball_utils.updateCue(cue_rotation);
+        ball_utils.setSpin(Vector2f(spin_x, spin_y));
+        ball_utils.toggleSpinLock(true);
+        return true;
+    };
+
+    const auto process_buffered_line = [&]() {
+        const std::size_t newline = input_buffer.find('\n');
+        if (newline == std::string::npos) {
+            return false;
+        }
+
+        std::string line = input_buffer.substr(0, newline);
+        input_buffer.erase(0, newline + 1);
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        return apply_input(line);
+    };
+
+    if (process_buffered_line()) {
+        return true;
+    }
+
+    pollfd stdin_fd{STDIN_FILENO, POLLIN, 0};
+    const int poll_result = poll(&stdin_fd, 1, 0);
+    if (poll_result < 0) {
+        if (errno != EINTR) {
+            perror("poll stdin");
+            stdin_open = false;
+        }
+        return false;
+    }
+    if (poll_result == 0) {
+        return false;
+    }
+    if (stdin_fd.revents & (POLLERR | POLLNVAL)) {
+        std::cerr << "Terminal input is unavailable." << std::endl;
+        stdin_open = false;
+        return false;
+    }
+    if (!(stdin_fd.revents & (POLLIN | POLLHUP))) {
+        return false;
+    }
+
+    char buffer[256];
+    const ssize_t bytes_read = read(STDIN_FILENO, buffer, sizeof(buffer));
+    if (bytes_read < 0) {
+        if (errno != EINTR) {
+            perror("read stdin");
+            stdin_open = false;
+        }
+        return false;
+    }
+    if (bytes_read == 0) {
+        stdin_open = false;
+        return false;
+    }
+
+    input_buffer.append(buffer, static_cast<std::size_t>(bytes_read));
+    return process_buffered_line();
+}
+
+void executeTerminalCue(bool mouse_down)
+{
+    if (game_state != TEST || ball_utils.ballsMoving() || !ball_utils.isSpinLocked() || mouse_down) {
+        return;
+    }
+
+    std::cout << "Cue input executed." << std::endl;
+    float power = ball_utils.getPower();
+    Vector2f shot_vel = scaleVector2f(rotateVector2f(Vector2f(1, 0), ball_utils.getCueRotation()), power);
+    ball_manager.getBall(0).setVelocity(shot_vel);
+
+    Vector2f offset = ball_utils.getSpin();
+    float av = (5 * lengthVector2f(shot_vel) * lengthVector2f(offset)) / (2 * pow(ball_manager.getBall(0).getRadius(), 2));
+    float angle = SDL_atan2f(offset.y, offset.x);
+    float av_y = av * SDL_sinf(angle);
+    float av_z = av * SDL_cosf(angle);
+    if (av_z < 0.001f && av_z > -0.001f) {
+        av_z = 0.00f;
+    }
+    if (av_y < 0.001f && av_y > -0.001f) {
+        av_y = 0.00f;
+    }
+    Vector3f local_av(0.0f, av_y, av_z);
+    Vector3f world_av = tableRotateVector3f(local_av, ball_utils.getCueRotation());
+
+    std::cout << "Setting velocity: (" << shot_vel.x << ", " << shot_vel.y << ")" << std::endl;
+    std::cout << "Setting angular velocity: (" << world_av.x << ", " << world_av.y << ", " << world_av.z << ")" << std::endl;
+
+    ball_manager.getBall(0).setAngularVelocity(world_av);
+
+    ball_utils.toggleSpinLock(false);
+}
+
 int main( int argc, char *argv[] ) 
 {
     srand(time(NULL));
+
+    for (int i = 1; i < argc; ++i)
+    {
+        std::string arg = argv[i];
+        if (arg == "--test") {
+            game_state = TEST;
+        }
+    }
 
     std::cout << std::filesystem::current_path() << std::endl;
 
@@ -374,8 +595,17 @@ int main( int argc, char *argv[] )
 
     window_size = window.getWindowSize();
 
-    ball_utils.initializeBalls(ball_manager, Vector2f(window_size.x*(79.0f/110.0f)+25.0f, window_size.y/2), 25.0f);
-    ball_manager.addBall(window_size.x*(1-79.0f/110.0f), window_size.y/2, 0);
+    if (game_state == TEST)
+    {
+        std::cout << "Enter cue input: <power> <cue_rotation> <spin_x> <spin_y>" << std::endl;
+        ball_manager.addBall(window_size.x*(1-79.0f/110.0f), window_size.y/2, 0);
+        ball_manager.addBall(window_size.x*(79.0f/110.0f)+25.0f, window_size.y/2, 2);
+
+
+    } else {
+        ball_utils.initializeBalls(ball_manager, Vector2f(window_size.x*(79.0f/110.0f)+25.0f, window_size.y/2), 25.0f);
+        ball_manager.addBall(window_size.x*(1-79.0f/110.0f), window_size.y/2, 0);
+    }
 
     ball_manager.state_change(0);
 
@@ -425,6 +655,11 @@ int main( int argc, char *argv[] )
             }
             accumulator -= delta_time;
         }
+
+        if (game_state == TEST && pollTerminalCueInput()) {
+            mouse_down = false;
+        }
+        executeTerminalCue(mouse_down);
 
         update();
         graphics();

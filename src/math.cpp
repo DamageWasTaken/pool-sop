@@ -4,6 +4,29 @@
 
 constexpr float PI = 3.14159265358979323846f;
 
+Vector3f crossVector3f(Vector3f v1, Vector3f v2){
+    return Vector3f(v1.y*v2.z - v1.z*v2.y,
+                    v1.z*v2.x - v1.x*v2.z,
+                    v1.x*v2.y - v1.y*v2.x);
+}
+
+Vector3f unitVector3f(Vector3f v1){
+    float length = lengthVector3f(v1);
+    return Vector3f(v1.x/length, v1.y/length, v1.z/length);
+}
+
+Vector3f tableRotateVector3f(Vector3f v1, float degrees){
+    float radians = degrees * (PI/180.f);
+    return Vector3f(v1.x*std::cos(radians) - v1.y*std::sin(radians),
+                    v1.x*std::sin(radians) + v1.y*std::cos(radians),
+                    v1.z);
+};
+
+float lengthVector3f(Vector3f v1)
+{
+    return sqrtf(powf(v1.x, 2.0f) + powf(v1.y, 2.0f) + powf(v1.z, 2.0f));
+}
+
 Vector2f rotateVector2f(Vector2f v1, float degrees){
     float radians = degrees * (PI/180.f);
     return Vector2f(v1.x*std::cos(radians) - v1.y*std::sin(radians), 

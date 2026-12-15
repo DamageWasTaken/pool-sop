@@ -15,5 +15,6 @@ enum GameState {
     MENU = 0,
     PLAYING = 1,
     PAUSED = 2,
-    END = 3
+    END = 3,
+    TEST = 99
 };

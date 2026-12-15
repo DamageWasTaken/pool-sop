@@ -25,7 +25,8 @@ Ball::Ball(TextureManager& p_texture_manager, float p_x, float p_y, std::string 
     texture_front = p_texture_manager.get(texture_name + "0");
     texture_back = p_texture_manager.get(texture_name + "-1");
     effect_state = rand() % 4;
-    radius = 12.5; 
+    radius = 10.45f;
+    mass = 0.17f;
     flip_distance = PI*radius;
 }
 
@@ -130,7 +131,7 @@ void BallUtils::render(RenderWindow& p_window)
     clip_rect.x = 0.0f;
     clip_rect.y = 0.0f;
     clip_rect.w = power_meter_size.x;
-    clip_rect.h = round(power_meter_size.y*(power/100.0f));
+    clip_rect.h = round(power_meter_size.y*(std::min(power,100.0f)/100.0f));
     p_window.renderClipped(position.x-ball_width*2.0f-power_meter_size.x, position.y - power_meter_size.y+(power_meter_size.y-clip_rect.h)*2, textures["power_meter_texture"], clip_rect, 2);
     Vector2f cue_size = s_texture_manager.getSize("pool_cue");
     p_window.renderRotated(s_cue_position.x - cue_size.x - ball_width, s_cue_position.y - cue_size.y/2, textures["cue_texture"], s_cue_rotation, Vector2f(cue_size.x+ball_width, cue_size.y/2));
@@ -193,7 +194,7 @@ void BallUtils::setInitialMousePosition(Vector2f mouse) {
 }
 
 void BallUtils::setPower(float new_power) {
-    power = std::min(new_power, 100.0f);
+    power = new_power;
 }
 
 void BallUtils::handleMouseInput(Vector2f mouse, bool mouse_down)

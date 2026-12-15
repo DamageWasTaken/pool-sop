@@ -30,7 +30,14 @@ class Ball {
         {
             return velocity;
         }
-
+        Vector3f getAngularVelocity()
+        {
+            return angular_velocity;
+        }
+        Vector3f getRelativeVelocity()
+        {
+            return relative_velocity;
+        }
         float get_mass(){
             return mass;
         }
@@ -53,6 +60,16 @@ class Ball {
             velocity = new_velocity;
         }
         
+        void setAngularVelocity(Vector3f new_angular_velocity)
+        {
+            angular_velocity = new_angular_velocity;
+        }
+        
+        void setRelativeVelocity(Vector3f new_relative_velocity)
+        {
+            relative_velocity = new_relative_velocity;
+        }
+
         float getRadius(){
             return radius;
         }
@@ -85,9 +102,11 @@ class Ball {
         float radius;
         Vector2f position;
         Vector2f velocity;
+        Vector3f relative_velocity;
+        Vector3f angular_velocity;
         int effect_state;
-        float diameter = 25.0f;
-        float mass = std::pow(radius, 2)*PI;
+        float diameter = 20.9f;
+        float mass;
         float distance_traveled = 0.0f;
         float flip_distance;
         bool flipped = false;
@@ -155,6 +174,9 @@ class BallUtils {
         }
         bool isSpinLocked() {
             return spin_lock;
+        }
+        Vector2f getSpin() {
+            return spinOffset;
         }
         void toggleSpinLock(bool p_state);
         void ballsStopped();
