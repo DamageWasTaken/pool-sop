@@ -7,9 +7,13 @@
 #include <ctime>
 #include <cerrno>
 #include <filesystem>
-#include <poll.h>
+//#include <poll.h>
+//#include <unistd.h>
 #include <sstream>
-#include <unistd.h>
+#include <mutex>
+#include <queue>
+#include <string>
+#include <thread>
 
 #include "Math.hpp"
 #include "RenderWindow.hpp"
@@ -26,6 +30,8 @@
 
 static Vector2f window_size = Vector2f(1080, 720);
 
+static std::mutex g_input_mutex;
+static std::queue<std::string> g_input_lines;
 
 bool init()
 {
@@ -461,6 +467,57 @@ bool input(SDL_Event event, Vector2f mouse, bool mouse_down)
     return mouse_down;
 }
 
+static void stdinReaderThread()
+{
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        std::lock_guard<std::mutex> lock(g_input_mutex);
+        g_input_lines.push(std::move(line));
+    }
+    // stdin closed (EOF): thread ends, nothing more will arrive
+}
+
+bool pollTerminalCueInput()
+{
+    static bool reader_started = false;
+    if (!reader_started) {
+        reader_started = true;
+        std::thread(stdinReaderThread).detach();
+    }
+
+    if (ball_utils.ballsMoving()) {
+        return false;
+    }
+
+    std::string line;
+    {
+        std::lock_guard<std::mutex> lock(g_input_mutex);
+        if (g_input_lines.empty()) {
+            return false;
+        }
+        line = std::move(g_input_lines.front());
+        g_input_lines.pop();
+    }
+
+    std::istringstream iss(line);
+    float power, cue_rotation, spin_x, spin_y;
+    if (!(iss >> power >> cue_rotation >> spin_x >> spin_y)) {
+        std::cout << "Invalid input format." << std::endl;
+        return false;
+    }
+
+    std::cout << "Input received: " << line << std::endl;
+    ball_utils.setPower(power);
+    ball_utils.updateCue(cue_rotation);
+    ball_utils.setSpin(Vector2f(spin_x, spin_y));
+    ball_utils.toggleSpinLock(true);
+    return true;
+}
+
+/*
 bool pollTerminalCueInput()
 {
     static std::string input_buffer;
@@ -542,6 +599,9 @@ bool pollTerminalCueInput()
     input_buffer.append(buffer, static_cast<std::size_t>(bytes_read));
     return process_buffered_line();
 }
+*/
+
+
 
 void executeTerminalCue(bool mouse_down)
 {

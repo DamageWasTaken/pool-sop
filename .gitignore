@@ -6,6 +6,7 @@ build/
 exclude/
 external/
 build-windows/
-build-windows.sh
+release/windows/
+release-windows.sh
 CMakelists.txt
 cmake/
