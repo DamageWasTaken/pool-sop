@@ -250,26 +250,12 @@ void PhysicsHandler::handleBallCollision(Ball& ball, int ball_number, float time
 
 void PhysicsHandler::updateVelocity(int ball_number, float timestep){
 
-    // Realtive velocity between ball and cloth given as u = v + w x r
-    Vector3f relative_velocity = Vector3f(
-        s_ball_manager.getBall(ball_number).getVelocity().x + s_ball_manager.getBall(ball_number).getAngularVelocity().y * s_ball_manager.getBall(ball_number).getRadius()*-1.0f,
-        s_ball_manager.getBall(ball_number).getVelocity().y - s_ball_manager.getBall(ball_number).getAngularVelocity().x * s_ball_manager.getBall(ball_number).getRadius()*-1.0f,
-        0.0f
-    );
-
-    s_ball_manager.getBall(ball_number).setRelativeVelocity(relative_velocity);
-
     float ball_radius = s_ball_manager.getBall(ball_number).getRadius();
 
     if (lengthVector2f(s_ball_manager.getBall(ball_number).getVelocity()) < 0.001f && lengthVector3f(s_ball_manager.getBall(ball_number).getAngularVelocity()) < 0.001f) {
         // Ball is stationary
         s_ball_manager.getBall(ball_number).setVelocity(Vector2f(0.0f, 0.0f));
         s_ball_manager.getBall(ball_number).setAngularVelocity(Vector3f(0.0f, 0.0f, 0.0f));
-        return;
-    } else if (lengthVector2f(s_ball_manager.getBall(ball_number).getVelocity()) < 0.001f) {
-        // Ball is spinning in place on z axis
-        s_ball_manager.getBall(ball_number).setVelocity(Vector2f(0.0f, 0.0f));
-
         return;
     }
 
@@ -279,6 +265,22 @@ void PhysicsHandler::updateVelocity(int ball_number, float timestep){
         std::fmax(0.0f, std::fabs(z_angular_velocity) - spin_deceleration),
         z_angular_velocity
     );
+    
+    if (lengthVector2f(s_ball_manager.getBall(ball_number).getVelocity()) < 0.001f && std::fabs(z_angular_velocity) > 0.001f) {
+        // Ball is spinning in place on z axis
+        s_ball_manager.getBall(ball_number).setVelocity(Vector2f(0.0f, 0.0f));
+        s_ball_manager.getBall(ball_number).setAngularVelocity(Vector3f(0.0f, 0.0f, z_angular_velocity));
+        return;
+    }
+
+     // Realtive velocity between ball and cloth given as u = v + w x r
+    Vector3f relative_velocity = Vector3f(
+        s_ball_manager.getBall(ball_number).getVelocity().x + s_ball_manager.getBall(ball_number).getAngularVelocity().y * s_ball_manager.getBall(ball_number).getRadius()*-1.0f,
+        s_ball_manager.getBall(ball_number).getVelocity().y - s_ball_manager.getBall(ball_number).getAngularVelocity().x * s_ball_manager.getBall(ball_number).getRadius()*-1.0f,
+        0.0f
+    );
+
+    s_ball_manager.getBall(ball_number).setRelativeVelocity(relative_velocity);
 
     // Handle rolling vs. sliding
     if (lengthVector3f(relative_velocity) <= 0.001f) {
